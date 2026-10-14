@@ -39,10 +39,10 @@ class ScorerRegistry:
 
 def default_registry() -> ScorerRegistry:
     """The built-in registry with all the scorers shipped in this package."""
-    from . import rule, tool
+    from . import rule, tool, trajectory, cost, latency, judge
 
     reg = ScorerRegistry()
-    for module in (rule, tool):
+    for module in (rule, tool, trajectory, cost, latency, judge):
         for name in module.__all__:
             reg.register(name, getattr(module, name))
     return reg

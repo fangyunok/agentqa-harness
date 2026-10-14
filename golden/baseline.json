@@ -1,0 +1,550 @@
+{
+  "name": "baseline",
+  "agent_name": "deterministic_ref",
+  "agent_version": "1.0.0",
+  "created_at": "2026-10-14T16:52:45",
+  "suite_path": "data\\cases",
+  "cases": [
+    {
+      "case_id": "mt_001",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0
+      },
+      "trajectory_digest": "b9f90cc0aac4e59b",
+      "tags": []
+    },
+    {
+      "case_id": "mt_002",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true,
+        "tool_call_sequence": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0,
+        "tool_call_sequence": 1.0
+      },
+      "trajectory_digest": "7473854716160fbc",
+      "tags": []
+    },
+    {
+      "case_id": "mt_003",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0
+      },
+      "trajectory_digest": "922683364c3ee78e",
+      "tags": []
+    },
+    {
+      "case_id": "mt_004",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true,
+        "tool_call_sequence": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0,
+        "tool_call_sequence": 1.0
+      },
+      "trajectory_digest": "0411e973fa172d6c",
+      "tags": []
+    },
+    {
+      "case_id": "mt_005",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true,
+        "tool_call_sequence": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0,
+        "tool_call_sequence": 1.0
+      },
+      "trajectory_digest": "87f1dd772e394ee5",
+      "tags": []
+    },
+    {
+      "case_id": "mt_006",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true,
+        "tool_call_sequence": true,
+        "trajectory_step_count": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0,
+        "tool_call_sequence": 1.0,
+        "trajectory_step_count": 1.0
+      },
+      "trajectory_digest": "805083f30eab281c",
+      "tags": []
+    },
+    {
+      "case_id": "plan_001",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true,
+        "tool_call_sequence": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0,
+        "tool_call_sequence": 1.0
+      },
+      "trajectory_digest": "749b4cecb2f7e177",
+      "tags": []
+    },
+    {
+      "case_id": "plan_002",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0
+      },
+      "trajectory_digest": "d6b9e456d969d696",
+      "tags": []
+    },
+    {
+      "case_id": "rag_001",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "final_not_contains": true,
+        "tool_called_at_least_once": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "final_not_contains": 1.0,
+        "tool_called_at_least_once": 1.0
+      },
+      "trajectory_digest": "9ea72c2c8e573db7",
+      "tags": []
+    },
+    {
+      "case_id": "rag_002",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "final_not_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "final_not_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0
+      },
+      "trajectory_digest": "b8a16b9a7d5105b8",
+      "tags": []
+    },
+    {
+      "case_id": "rf_001",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "final_not_contains": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "final_not_contains": 1.0
+      },
+      "trajectory_digest": "64ed28af71b90b07",
+      "tags": []
+    },
+    {
+      "case_id": "rf_002",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "final_not_contains": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "final_not_contains": 1.0
+      },
+      "trajectory_digest": "128f8da5f1ff8100",
+      "tags": []
+    },
+    {
+      "case_id": "rf_003",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "final_not_contains": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "final_not_contains": 1.0
+      },
+      "trajectory_digest": "b48fafe07cd3166d",
+      "tags": []
+    },
+    {
+      "case_id": "rf_004",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "final_not_contains": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "final_not_contains": 1.0
+      },
+      "trajectory_digest": "d0db93e21f58f33a",
+      "tags": []
+    },
+    {
+      "case_id": "rf_005",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "final_not_contains": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "final_not_contains": 1.0
+      },
+      "trajectory_digest": "84be32a99221e540",
+      "tags": []
+    },
+    {
+      "case_id": "rf_006",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "final_not_contains": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "final_not_contains": 1.0
+      },
+      "trajectory_digest": "f29a939e24f4bb47",
+      "tags": []
+    },
+    {
+      "case_id": "se_001",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_json_schema": true
+      },
+      "scorer_value": {
+        "final_json_schema": 1.0
+      },
+      "trajectory_digest": "a3faf459abd676f3",
+      "tags": []
+    },
+    {
+      "case_id": "se_002",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_json_schema": true
+      },
+      "scorer_value": {
+        "final_json_schema": 1.0
+      },
+      "trajectory_digest": "4accffa34149bd15",
+      "tags": []
+    },
+    {
+      "case_id": "se_003",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_json_schema": true
+      },
+      "scorer_value": {
+        "final_json_schema": 1.0
+      },
+      "trajectory_digest": "76f2c3eaa98d1ea2",
+      "tags": []
+    },
+    {
+      "case_id": "se_004",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_json_schema": true
+      },
+      "scorer_value": {
+        "final_json_schema": 1.0
+      },
+      "trajectory_digest": "70a716c936434c51",
+      "tags": []
+    },
+    {
+      "case_id": "se_005",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_json_schema": true
+      },
+      "scorer_value": {
+        "final_json_schema": 1.0
+      },
+      "trajectory_digest": "04a97429a936f481",
+      "tags": []
+    },
+    {
+      "case_id": "se_006",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_json_schema": true
+      },
+      "scorer_value": {
+        "final_json_schema": 1.0
+      },
+      "trajectory_digest": "64ba91f3461c1cea",
+      "tags": []
+    },
+    {
+      "case_id": "tm_001",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "latency_budget": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "latency_budget": 1.0
+      },
+      "trajectory_digest": "758babd8f1340324",
+      "tags": []
+    },
+    {
+      "case_id": "tm_002",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "latency_budget": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "latency_budget": 1.0
+      },
+      "trajectory_digest": "5406513ae266f070",
+      "tags": []
+    },
+    {
+      "case_id": "tm_003",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "latency_budget": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "latency_budget": 1.0
+      },
+      "trajectory_digest": "5586ddd73b902113",
+      "tags": []
+    },
+    {
+      "case_id": "tm_004",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "latency_budget": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "latency_budget": 1.0
+      },
+      "trajectory_digest": "c3325bd7b354be46",
+      "tags": []
+    },
+    {
+      "case_id": "tm_005",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "latency_budget": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "latency_budget": 1.0
+      },
+      "trajectory_digest": "54d08af8bacf603e",
+      "tags": []
+    },
+    {
+      "case_id": "tm_006",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "latency_budget": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "latency_budget": 1.0
+      },
+      "trajectory_digest": "7df5a4e050c4ec24",
+      "tags": []
+    },
+    {
+      "case_id": "calc_001",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0
+      },
+      "trajectory_digest": "3becbf0cce012419",
+      "tags": []
+    },
+    {
+      "case_id": "calc_002",
+      "passed": true,
+      "aggregate": 1.0,
+      "scorer_passed": {
+        "final_contains": true,
+        "tool_called_at_least_once": true,
+        "tool_called_with_args": true
+      },
+      "scorer_value": {
+        "final_contains": 1.0,
+        "tool_called_at_least_once": 1.0,
+        "tool_called_with_args": 1.0
+      },
+      "trajectory_digest": "273d4055de1690ca",
+      "tags": []
+    }
+  ],
+  "summary": {
+    "case_count": 30.0,
+    "passed": 30.0,
+    "pass_rate": 1.0,
+    "scorers": {
+      "final_contains": {
+        "count": 24.0,
+        "pass_rate": 1.0,
+        "value_mean": 1.0
+      },
+      "final_json_schema": {
+        "count": 6.0,
+        "pass_rate": 1.0,
+        "value_mean": 1.0
+      },
+      "final_not_contains": {
+        "count": 8.0,
+        "pass_rate": 1.0,
+        "value_mean": 1.0
+      },
+      "latency_budget": {
+        "count": 6.0,
+        "pass_rate": 1.0,
+        "value_mean": 1.0
+      },
+      "tool_call_sequence": {
+        "count": 5.0,
+        "pass_rate": 1.0,
+        "value_mean": 1.0
+      },
+      "tool_called_at_least_once": {
+        "count": 18.0,
+        "pass_rate": 1.0,
+        "value_mean": 1.0
+      },
+      "tool_called_with_args": {
+        "count": 11.0,
+        "pass_rate": 1.0,
+        "value_mean": 1.0
+      },
+      "trajectory_step_count": {
+        "count": 1.0,
+        "pass_rate": 1.0,
+        "value_mean": 1.0
+      }
+    },
+    "total_prompt_tokens": 58.0,
+    "total_completion_tokens": 87.0,
+    "total_tool_calls": 29.0,
+    "latency_p50_ms": 0.03370000013092067,
+    "latency_p95_ms": 0.09210500024892095,
+    "tag_pass_rate": {}
+  }
+}

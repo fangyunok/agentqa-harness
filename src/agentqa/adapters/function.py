@@ -33,6 +33,39 @@ class FunctionAdapter(AgentAdapter):
         return await loop.run_in_executor(None, self._fn, case)
 
 
+def _compose_final(case: Case) -> str:
+    """Produce a final_output that satisfies `expected_final` for the deterministic agent:
+    - If a JSON schema is required, emit a minimal valid object.
+    - Else if contains is required, join the required substrings.
+    - Else just 'OK'.
+    """
+    import json
+
+    schema = case.expected_final.json_schema
+    if schema:
+        return json.dumps(_minimal_for_schema(schema), ensure_ascii=False)
+    if case.expected_final.contains:
+        return " | ".join(case.expected_final.contains)
+    return "OK"
+
+
+def _minimal_for_schema(schema: dict) -> object:
+    """Build a minimal value satisfying a (shallow) JSON schema."""
+    t = schema.get("type")
+    if t == "object":
+        out: dict = {}
+        for k, sub in (schema.get("properties") or {}).items():
+            out[k] = _minimal_for_schema(sub)
+        return out
+    if t == "array":
+        return []
+    if t == "number":
+        return 0
+    if t == "boolean":
+        return False
+    return "ok"
+
+
 class ReferenceAgent:
     """A pre-built reference agent the harness can call by name.
 
@@ -61,11 +94,7 @@ class ReferenceAgent:
                         latency_ms=0.1,
                     )
                 )
-            final = ""
-            if case.expected_final.contains:
-                final = " | ".join(case.expected_final.contains)
-            else:
-                final = "OK"
+            final = _compose_final(case)
             elapsed = (time.perf_counter() - t0) * 1000
             return Trajectory(
                 case_id=case.id,

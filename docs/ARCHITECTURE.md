@@ -1,110 +1,99 @@
 # Architecture
 
-## Data model
+## Goal
+
+Keep one-line additions, one-line runs.
+
+## `core/` — data model
+
+| Type | Responsibility |
+| --- | --- |
+| `Case` | input + `expected_tool_calls` + `expected_final` (contains / not_contains / matches_regex / json_schema) + scoring list + metadata |
+| `Trajectory` / `Step` | per-step content + tool calls + results + latency + token counts; stable `digest()` for regression correlation |
+| `Score` / `CaseScore` | per-scorer verdict (key, passed, value, threshold, detail) + case-level rollup |
+| `RunReport` | the full run: agent, suite, all CaseScores, summary dict |
+| `BaselineCaseScore` / `GoldenBaseline` / `RunComparison` / `ScorerComparison` | pinned baseline + paired-bootstrap diff output |
+
+Adding a field to `Case` is one Pydantic line; making it a scorer passable is one `metadata` entry plus a scorer function. The model stays JSON-serialisable so reports are also the CI inputs.
+
+## `adapters/` — how a case becomes a trajectory
 
 ```
-Case
-├── id
-├── input
-├── expected_tool_calls: list[ExpectedToolCall]
-│   ├── name
-│   ├── args
-│   ├── min_count, max_count
-│   └── must_appear_before: list[str]   # ordering constraints
-├── expected_final: ExpectedFinal
-│   ├── contains: list[str]
-│   ├── not_contains: list[str]
-│   ├── matches_regex: str | None
-│   └── json_schema: dict | None
-├── scoring: list[str]                  # scorer names to run
-├── tags
-├── timeout_ms
-└── metadata
-    └── max_calls                       # read by tool_efficiency scorer
-
-Trajectory
-├── case_id
-├── steps: list[Step]
-│   ├── index, role, content
-│   ├── tool_calls: list[{name, args}]
-│   ├── tool_results: list[{...}]
-│   ├── latency_ms, prompt_tokens, completion_tokens
-│   └── error
-├── final_output
-├── total_latency_ms
-├── total_prompt_tokens, total_completion_tokens
-├── tool_call_count
-├── retry_count
-├── started_at, finished_at
-├── agent_name, agent_version
-└── digest()  -> short sha256 of the content (for regression detection)
-
-Score
-├── key       (scorer name)
-├── value     (0.0..1.0)
-├── passed    (bool)
-├── threshold (default 1.0)
-└── detail    (human-readable failure reason)
-
-CaseScore
-├── case_id
-├── scores: list[Score]
-├── aggregate            (mean of pass flags)
-├── passed               (all scorers passed)
-├── trajectory_digest    (links the score to the trajectory it scored)
-└── agent_name, agent_version
-
-RunReport
-├── run_id, started_at, finished_at
-├── agent_name, agent_version
-├── suite_path
-├── cases: list[CaseScore]
-└── summary              (case_count, pass_rate, per-scorer, tokens, latency)
+AgentAdapter.run(case) -> Trajectory
 ```
 
-## Scorer interface
+| Adapter | Responsibility |
+| --- | --- |
+| `FunctionAdapter` | wrap any `fn(case) -> Trajectory` (sync function, runner turns it async via `run_in_executor`) |
+| `ReferenceAgent.deterministic` | smoke baseline that emits exactly what `Case.expected_*` declares; passes every case in `golden/baseline.json` |
+| `ReferenceAgent.flaky` | drops tool calls, scrambles args, injects forbidden substrings with fixed seed; used to demonstrate the harness distinguishes bad runs |
+| `FinScopeHTTPAdapter` | POSTs `Case.input` to `AGENTQA_FINSCOPE_URL` + `AGENTQA_FINSCOPE_CHAT_PATH`; service unreachable ⇒ clean error trajectory |
 
-```python
-Scorer = Callable[[Case, Trajectory], Score]
+CLI invocation: `--agent ref:deterministic` / `ref:flaky` / `module.path:attr` (imports and calls a `FunctionAdapter` factory).
+
+## `scorers/` — how a trajectory becomes a verdict
+
+```
+Scorer = (Case, Trajectory) -> Score
 ```
 
-A scorer reads what it needs from the Case and Trajectory and returns a Score. It must:
+| Module | Scorers |
+| --- | --- |
+| `rule` | `final_contains` / `final_not_contains` / `final_matches_regex` / `final_json_schema` |
+| `tool` | `tool_called_at_least_once` / `tool_called_with_args` / `tool_call_sequence` / `tool_efficiency` |
+| `trajectory` | `trajectory_step_count` / `trajectory_repeated_tool` / `trajectory_error_rate` (read `case.metadata`) |
+| `cost` | `cost_budget` (reads `case.metadata.max_tokens`) |
+| `latency` | `latency_budget` (reads `case.metadata.max_latency_ms`) |
+| `judge` | `llm_judge` (1-5 rubric → 0-1 normalised → threshold via `case.metadata.judge_threshold`; transport failure ⇒ SKIP) |
 
-- Be deterministic given the same (Case, Trajectory).
-- Return `passed=True` when there is nothing to check (e.g. no declared expected calls).
-- Include a short `detail` for failures (truncated, no PII).
+`ScorerRegistry` is just a `{name: scorer}` dict. `default_registry()` auto-loads every function listed in each module's `__all__`.
 
-`ScorerRegistry` is a name → scorer map. `default_registry()` returns the eight scorers shipped in v0.1. Cases reference scorers by name in `scoring: list[str]`.
+## `runner.py` — orchestration
 
-## Adapter interface
-
-```python
-class AgentAdapter(Protocol):
-    name: str
-    version: str
-    async def run(self, case: Case) -> Trajectory: ...
+```
+run_suite(suite_path, adapter, registry, case_filter, progress) -> RunReport
+  -> load_cases()  -> for each Case: traj/adapter.run(); if TimeoutError / Exception: Trajectory.failed()
+                     -> Reg.fields().run() -> CaseScore
+                     -> RunReport.from_run
+write_report(report, output_path)
 ```
 
-Three ways to plug in an agent:
+Timeouts and exceptions are recorded in `Trajectory.error_summary` so the case becomes a FAIL with cause, not a crashed run.
 
-1. `FunctionAdapter`: wrap a sync `fn(case) -> Trajectory`. Best for tests and canned agents.
-2. `ReferenceAgent.deterministic()` / `ReferenceAgent.flaky()`: built-in sanity agents.
-3. Your own class: implement the three attributes above.
+## `stats.py` — paired bootstrap CI
 
-The runner always times out the call at `case.timeout_ms`, so adapters should not bake in their own timeout unless they also surface it in the trajectory's `error` field.
+```
+paired_bootstrap(baseline_pass_arr, candidate_pass_arr, n_resamples, seed, ci)
+  -> { diff, ci_low, ci_high, n, significant }
+```
 
-## Report
+Per-case 0/1 arrays resampled with replacement; percentile CI. Significance iff `ci_low ≤ 0 ≤ ci_high` is **not** true. Deterministic via seed.
 
-`RunReport` is the entire run output. It is dumped to JSON via Pydantic's `model_dump()`. The summary contains:
+## `compare.py` — diff two runs
 
-- `case_count`, `passed`, `pass_rate`
-- `scorers`: per-scorer pass rate, count, mean value
-- `total_prompt_tokens`, `total_completion_tokens`, `total_tool_calls`
-- `latency_p50_ms`, `latency_p95_ms`
-- `tag_pass_rate`: pass rate grouped by case tag
+```
+compare_reports(baseline_cases, candidate_cases, baseline_label, candidate_label, n_resamples, seed)
+  -> RunComparison (overall diff + per-scorer diffs + flipped_to_* + notes)
+render_markdown(comparison) -> str (PR comment)
+```
 
-## CLI
+Pairs cases by `case_id` (ignoring singletons). Per-scorer 0/1 arrays built from per-scorer passed status. Verdict = `improved` (diff>0, significant) / `no-change` (not significant) / `regressed` (diff<0, significant).
 
-`agentqa run` is the only subcommand in v0.1. Future commands (`compare`, `golden`, `gate`) will sit next to it.
+## `cli.py` — `agentqa` entry point
 
-The `--agent` argument accepts either a built-in spec (`ref:deterministic`, `ref:flaky`) or a Python import path (`my_module:Adapter` or `my_module:factory_function`).
+```
+agentqa run   --suite <dir|file> --agent <spec> --output <path> [--progress] [--pin-baseline <path>]
+agentqa compare --baseline <path> --candidate <path> [--output-json <path>] [--output-md <path>]
+                  [--fail-on-regression] [--n-resamples N] [--seed S]
+```
+
+Exit codes:
+- `agentqa run` — `0` if `pass_rate == 1.0`, else `1`
+- `agentqa compare --fail-on-regression` — `0` unless any scorer regressed or any case flipped to fail, else `1`
+
+## Extension points
+
+1. **New scorer** — write `(Case, Trajectory) -> Score`, add to the relevant module's `__all__`. Done.
+2. **New adapter** — implement `AgentAdapter` (or wrap a function with `FunctionAdapter`), import via `module.path:attr` in `--agent`.
+3. **New judge backend** — implement `JudgeAdapter`, set `AGENTQA_JUDGE_BACKEND` selector in `default_judge()`.
+4. **New failure-mode cases** — drop a JSONL file in `data/cases/`; the runner picks it up automatically.

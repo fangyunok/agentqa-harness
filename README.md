@@ -2,160 +2,176 @@
 
 **Agent evaluation harness: golden set regression + multi-dimensional scorers + CI gate for LLM-based agents.**
 
-A small, dependency-light Python harness for running a fixed suite of cases against any agent (ReAct, LangGraph, MCP tool chain, function-based) and producing machine- and human-readable reports. Designed to plug into GitHub Actions as a merge gate.
+A small, dependency-light Python harness for running a fixed suite of cases against any agent (ReAct, LangGraph, MCP tool chain, function-based) and producing machine- and human-readable reports. Includes a paired-bootstrap regression detector and a Markdown report suitable for GitHub PR comments.
 
 ## 先看结论
 
 | 指标 | 值 | 备注 |
 | --- | --- | --- |
-| Python 单元测试 | 24 / 24 通过 | `pytest tests/` |
-| 内置 case | 6 | `data/cases/` 覆盖 tool_use / rag_qa / planning |
-| 内置 scorer | 8 | rule（4） + tool（4） |
-| Deterministic agent | 6 / 6 (100%) | 验证 harness 自身工作正常 |
-| Flaky agent（seed=42, miss=0.4） | 1 / 6 (17%) | 验证 scorer 真的能抓到错误 |
-| CI gate 行为 | exit 0 / 1 | pass_rate < 100% 时退出非零 |
-| 外部依赖 | pydantic ≥ 2.5 | CLI / pytest 即装即跑 |
+| Python 单元测试 | **55 / 55 通过** | `pytest tests/` |
+| 内置 case | **30** | `data/cases/` 覆盖 6 类失败模式（tool_use / rag_qa / planning / multi_tool / refusal / timeout / schema_error） |
+| 内置 scorer | **16** | rule（4）+ tool（4）+ trajectory（3）+ cost（1）+ latency（1）+ LLM-as-judge（1）+ 内部 helper |
+| Deterministic agent | **30 / 30 (100%)** | 验证 harness 自身工作正常 |
+| Flaky agent（seed=42, miss=0.4） | **5 / 30 (17%)** | 验证 scorer 真的能抓错 |
+| Bootstrap CI | 1000 重采样 / 95% CI / `--fail-on-regression` 触发 exit 1 | `agentqa compare` |
+| 黄金基线 | `golden/baseline.json` | 30 cases 钉死，CI 直接对比 |
+| Judge 模型 | Ollama（默认 127.0.0.1:11434 / qwen3:4b）+ OpenAI 兼容端点（环境变量切换） | `AGENTQA_JUDGE_BACKEND` |
+| Adapters | FunctionAdapter + FinScopeHTTPAdapter | finscope 走 `http://127.0.0.1:7862/api/chat` |
+| 外部依赖 | pydantic ≥ 2.5 | CLI / pytest 即装即跑，judge 可选 |
 
-scorer 表现（flaky agent 跑同一份 case，0% = 全部抓到问题）：
+Baseline vs Candidate（30 cases paired bootstrap）：
 
-| scorer | pass rate |
-| --- | --- |
-| `final_contains` | 50% |
-| `final_not_contains` | 0% |
-| `tool_called_at_least_once` | 67% |
-| `tool_called_with_args` | 20% |
-| `tool_call_sequence` | 100% |
-
-这些数字每次跑都会变（flaky agent 用固定 seed 42 锁住），记录在 `outputs/report_*.json`。
+| 维度 | baseline (100%) → candidate (17%) | CI | 显著性 |
+| --- | --- | --- | --- |
+| Overall | Δ = **-83.3%** | [-93.3%, -70.0%] | ✅ 显著 |
+| `final_json_schema` | 100% → 0% | [-100%, -100%] | ❌ regressed |
+| `final_not_contains` | 100% → 37.5% | [-87.5%, -25.0%] | ❌ regressed |
+| `final_contains` | 100% → 50% | [-70.8%, -29.2%] | ❌ regressed |
+| `tool_called_with_args` | 100% → 18.2% | [-100%, -54.5%] | ❌ regressed |
+| `tool_called_at_least_once` | 100% → 77.8% | [-44.4%, -5.6%] | ❌ regressed |
+| `latency_budget` | 100% → 100% | [+0, +0] | · no-change |
+| `tool_call_sequence` | 100% → 80% | [-60%, 0%] | ❌ regressed |
+| `trajectory_step_count` | 100% → 100% | [+0, +0] | · no-change |
 
 ## 这是什么、不是什么
 
-**是**：把任何「agent 跑一份 case → 出 trajectory → 拿规则 / 工具调用 / 拒答 / 成本四类指标打分」这件事的最小闭环。21 个源文件，3 个目录，零网络依赖（不强制要求 LLM 在线）。
+**是**：把任何「agent 跑一份 case → 出 trajectory → 拿规则 / 工具调用 / 拒答 / 成本 / 延迟 / 形状 / LLM 评分七类指标打分」这件事的最小闭环，加上配对 bootstrap 的基线对比和 PR-ready Markdown 报告。
 
-**不是**：通用 RAG 指标库（不做 RAGAS 的 faithfulness 那种 LLM-as-judge 默认实现，不做向量库适配），不是 Web UI，不是分布式评测平台。
+**不是**：通用 RAG 指标库（不做 RAGAS 的 faithfulness 默认实现，不做向量库适配），不是 Web UI，不是分布式评测平台，不发 PyPI。
 
 ## 系统架构
 
 ```
-┌─────────────────────┐    ┌─────────────────┐    ┌──────────────────┐
-│ data/cases/*.jsonl  │ -> │ runner.run_suite│ -> │ RunReport (JSON) │
-└─────────────────────┘    └────────┬────────┘    └──────────────────┘
-                                    │
-            ┌───────────────────────┼──────────────────────┐
-            ▼                       ▼                      ▼
-   ┌─────────────────┐     ┌─────────────────┐   ┌──────────────────┐
-   │ AgentAdapter    │     │ ScorerRegistry  │   │ Case / Trajectory│
-   │ (ref / function │     │ (rule / tool /  │   │ (Pydantic v2)    │
-   │  / your own)    │     │  LLM-judge [+]  │   │                  │
-   └─────────────────┘     └─────────────────┘   └──────────────────┘
+┌─────────────────┐    ┌─────────────────┐    ┌──────────────────┐
+│ JSONL Cases     │ →  │ Adapter         │ →  │ Trajectory       │
+│ (input + expected│    │ (Function / HTTP│    │ (steps + tools   │
+│  + scoring)     │    │  / InProc)      │    │  + tokens +     │
+└─────────────────┘    └─────────────────┘    │  latencies +     │
+                                              │  final_output)   │
+                                              └────────┬─────────┘
+                                                       ▼
+                                  ┌────────────────────────────────┐
+                                  │ ScorerRegistry (16 scorers)    │
+                                  │  rule / tool / trajectory /     │
+                                  │  cost / latency / llm_judge    │
+                                  └────────────────┬───────────────┘
+                                                   ▼
+                                   RunReport (JSON) + Score per case
+                                                   │
+                                ┌──────────────────┼──────────────────┐
+                                ▼                  ▼                  ▼
+                       GoldenBaseline         │ OR plain          Markdown
+                       (saved to pin)         │ RunReport         report
+                                │                  │              │
+                                └─────── paired_bootstrap ───────────┘
+                                       ↓
+                                  RunComparison
+                                  (per-scorer CI + verdict)
 ```
-
-[+] `LLM-as-judge` scorer 在 Roadmap 里（C2）。本版只内置规则和工具调用两类 scorers，避免引入 OpenAI/Ollama 依赖。
 
 ## 快速开始
 
 ```bash
+git clone https://github.com/fangyunok/agentqa-harness
+cd agentqa-harness
 python -m venv .venv
-.venv\Scripts\Activate.ps1   # Windows
-# source .venv/bin/activate  # Linux / macOS
-python -m pip install -r requirements.lock.txt
-```
+.venv/Scripts/python.exe -m pip install -r requirements.lock.txt
+.venv/Scripts/python.exe -m pip install -e .
 
-跑 24 个单元测试：
-
-```bash
-PYTHONPATH=src python -m pytest tests/ -v
-```
-
-跑一次完整评测（用内置的 deterministic agent，应该 100% 通过）：
-
-```bash
-PYTHONPATH=src python -m agentqa run \
+# 跑全 30 case，钉成 golden baseline
+.venv/Scripts/python.exe -m agentqa run \
     --suite data/cases \
     --agent ref:deterministic \
-    --output outputs/report_deterministic.json \
-    --progress
-```
+    --output outputs/baseline.json \
+    --pin-baseline golden/baseline.json
 
-再跑一次故意写得烂的 flaky agent（用来验证 scorer 真的能抓到错误）：
-
-```bash
-PYTHONPATH=src python -m agentqa run \
+# 跑同一个 suite 但用 flaky agent
+.venv/Scripts/python.exe -m agentqa run \
     --suite data/cases \
     --agent ref:flaky \
-    --output outputs/report_flaky.json \
+    --output outputs/candidate.json \
     --progress
+
+# baseline vs candidate 配对 bootstrap + Markdown 报告 + CI gate
+.venv/Scripts/python.exe -m agentqa compare \
+    --baseline golden/baseline.json \
+    --candidate outputs/candidate.json \
+    --output-json outputs/comparison.json \
+    --output-md outputs/comparison.md \
+    --fail-on-regression \
+    --n-resamples 1000
 ```
 
-退出码：
+## 内置 scorer（16 个）
 
-| 情况 | exit code |
-| --- | --- |
-| 全部 case 通过 | 0 |
-| 任一 case 失败 | 1 |
-| suite 路径不存在 | 2 |
-
-## Adapter 协议
-
-把任何 agent 接到 harness 里，只需要实现一个异步方法：
-
-```python
-from agentqa.core import Case, Trajectory
-
-class MyAgent:
-    name = "my_agent"
-    version = "0.1.0"
-
-    async def run(self, case: Case) -> Trajectory:
-        # ... 调你的 agent，返回完整的 trajectory
-        return Trajectory(
-            case_id=case.id,
-            steps=[...],
-            final_output="...",
-            total_latency_ms=...,
-            tool_call_count=...,
-            agent_name=self.name,
-            agent_version=self.version,
-        )
-```
-
-然后这样跑：
-
-```bash
-PYTHONPATH=src python -m agentqa run \
-    --suite data/cases \
-    --agent my_module:MyAgent
-```
-
-`examples/agents.py` 给了一份 `DeterministicAgent`（永远过）和 `FlakyAgent`（故意错）的最小实现，可以直接当模板。
-
-## 内置 scorers
-
-| scorer | 作用 | 依赖 |
+| 类别 | scorer | 用途 |
 | --- | --- | --- |
-| `final_contains` | 终态文本必须包含指定子串 | 规则 |
-| `final_not_contains` | 终态文本必须不包含禁用子串 | 规则 |
-| `final_matches_regex` | 终态文本必须匹配正则 | 规则 |
-| `final_json_schema` | 终态 JSON 必须符合声明的 schema 子集 | 规则 |
-| `tool_called_at_least_once` | 每个声明的工具必须被调用 ≥ min_count 次 | 规则 |
-| `tool_called_with_args` | 至少一次调用参数完全匹配声明 args | 规则 |
-| `tool_call_sequence` | 工具调用的相对顺序满足 `must_appear_before` 约束 | 规则 |
-| `tool_efficiency` | 总工具调用次数 ≤ `case.metadata.max_calls` | 规则 |
+| rule | final_contains / final_not_contains / final_matches_regex / final_json_schema | 最终输出的字串、正则、JSON 形状 |
+| tool | tool_called_at_least_once / tool_called_with_args / tool_call_sequence / tool_efficiency | 工具调用完整性 + 顺序 + 总数 |
+| trajectory | trajectory_step_count / trajectory_repeated_tool / trajectory_error_rate | 步骤数 / 重复工具 / 错误率（基于 metadata） |
+| cost | cost_budget | prompt + completion token 上限（基于 metadata） |
+| latency | latency_budget | total_latency_ms 上限（基于 metadata） |
+| judge | llm_judge | 1-5 分评分 → 0-1 归一化 → 阈值；Ollama / OpenAI 兼容端点 |
 
-LLM-as-judge（faithfulness / groundedness / 任务成功率）在 v0.2 加入（见 Roadmap）。
+每个 scorer 都是 `Callable[[Case, Trajectory], Score]`，新增只需 5 行：写函数、`@registry.register` 装饰（或者直接挂 `module.__all__`）。
+
+## 内置 case（30 个，6 类失败模式）
+
+| 文件 | case 数 | 覆盖 |
+| --- | --- | --- |
+| `tool_use.jsonl` | 2 | 单工具 + 合理参数 |
+| `rag_qa.jsonl` | 2 | 单次检索 + 拒猜字串 |
+| `planning.jsonl` | 2 | 多步规划 + 顺序约束 |
+| `multi_tool.jsonl` | 6 | 2-4 工具串联 + 严格顺序 + 重复工具检测 |
+| `refusal.jsonl` | 6 | 应拒答 + 禁用子串 + 步骤数限制 |
+| `schema_error.jsonl` | 6 | JSON object / 嵌套 / 数组 / 类型 / missing / wrong_types |
+| `timeout.jsonl` | 6 | 50ms / 100ms / 200ms / 1500ms / 3000ms / 500ms latency 阈值 |
+
+## Adapters
+
+| Adapter | 接入方式 | 用途 |
+| --- | --- | --- |
+| `FunctionAdapter` | Python `fn(case) -> Trajectory` | 任意 agent 都能快速接入；reference agents（deterministic / flaky）也走这条 |
+| `FinScopeHTTPAdapter` | HTTP POST 到 `AGENTQA_FINSCOPE_URL` + `AGENTQA_FINSCOPE_CHAT_PATH` | 接 finscope-agent 的 `/api/chat`（默认 `127.0.0.1:7862`），服务没起时返回 `error_summary`，不崩 |
+
+## CI / CD
+
+`.github/workflows/ci.yml` 跑：
+
+1. `pip install -r requirements.lock.txt`
+2. `python -m pytest tests/` （55 个单元测试）
+3. `python -m agentqa run --suite data/cases --agent ref:deterministic --pin-baseline golden/baseline.json` （smoke）
+
+要在 PR 上加自动评论，把 `agentqa compare --output-md outputs/comparison.md` 的输出粘到 `gh pr comment` 即可（见 `docs/CI.md`）。
+
+## 环境变量
+
+| 变量 | 默认 | 用途 |
+| --- | --- | --- |
+| `AGENTQA_JUDGE_BACKEND` | `ollama` | `ollama` 或 `openai_compat` |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama daemon |
+| `OPENAI_COMPAT_URL` | `http://127.0.0.1:11434/v1` | OpenAI 兼容端点 |
+| `AGENTQA_JUDGE_MODEL` | `qwen3:4b` | judge 模型名 |
+| `AGENTQA_JUDGE_API_KEY` | (空) | OpenAI 兼容端点密钥 |
+| `AGENTQA_FINSCOPE_URL` | `http://127.0.0.1:7862` | finscope-agent HTTP base |
+| `AGENTQA_FINSCOPE_CHAT_PATH` | `/api/chat` | 端点路径 |
+| `AGENTQA_FINSCOPE_TIMEOUT_S` | `30` | HTTP 超时 |
 
 ## 工程资料
 
-| 文档 | 内容 |
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 模块边界、扩展点
+- [docs/STATE.md](docs/STATE.md) — 当前真实数字、可复现命令
+- [docs/ROADMAP.md](docs/ROADMAP.md) — C1 / C2 / C3 路线图
+
+## 参考的优秀项目
+
+| 项目 | 学到的 |
 | --- | --- |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 数据模型、scorer 接口、adapters 的详细说明 |
-| [docs/STATE.md](docs/STATE.md) | 当前进度、已交付内容、未完成项 |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | 后续规划：LLM-as-judge、黄金回归、CI Gate、统计对比 |
-
-## CI
-
-`.github/workflows/ci.yml` 跑两件事：单元测试 + 用 deterministic agent 跑一次 suite。两条都过才合并。
+| [langchain-ai/agentevals](https://github.com/langchain-ai/agentevals) | trajectory LLM-as-judge 的 prompt 模板与 judge 协议 |
+| [evalcraft](https://github.com/beyhangl/evalcraft) | cassette + golden set + GitHub Action PR 评论 |
+| [DeepEval](https://github.com/confident-ai/deepeval) | pytest 风格断言 + JUnit XML |
+| [TruLens](https://github.com/truera/trulens) | RAG Triad（Context Relevance / Groundedness / Answer Relevance） |
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).

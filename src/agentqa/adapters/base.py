@@ -1,4 +1,4 @@
-"""AgentAdapter protocol: anything that turns a Case into a Trajectory."""
+"""Adapter spec resolver + the public AgentAdapter type."""
 from __future__ import annotations
 
 from typing import Protocol
@@ -7,7 +7,7 @@ from ..core import Case, Trajectory
 
 
 class AgentAdapter(Protocol):
-    """The minimal contract between an agent under test and the harness."""
+    """The contract every adapter must satisfy."""
 
     name: str
     version: str
