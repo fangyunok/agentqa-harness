@@ -6,7 +6,8 @@ RunComparison plus a Markdown rendering.
 """
 from __future__ import annotations
 
-from typing import Iterable
+from collections import Counter, defaultdict
+from collections.abc import Iterable
 
 from .core import CaseScore, RunComparison, ScorerComparison
 from .stats import paired_bootstrap
@@ -28,8 +29,8 @@ def compare_reports(
 ) -> RunComparison:
     """Pair cases by case_id and run a paired bootstrap on pass rates.
 
-    Cases present in only one side are noted (flipped_to_*) but excluded from
-    the paired diff so we don't bias the CI with asymmetric data.
+    The overall metric uses common cases. A scorer's CI uses the subset of
+    those cases with that scorer present in both reports.
     """
     b = _index_by_case(baseline_cases)
     c = _index_by_case(candidate_cases)
@@ -58,36 +59,20 @@ def compare_reports(
         b_pass, c_pass, n_resamples=n_resamples, seed=seed, ci=ci
     )
 
-    # Per-scorer paired CIs on (passed?) status, not value.
-    scorer_keys = sorted(
-        {s.key for cs in [*b.values(), *c.values()] for s in cs.scores}
-    )
+    # Pair within each case before grouping by scorer. Equal-length arrays
+    # filtered independently can silently compare scores from different cases.
+    pairs: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    unpaired: Counter[str] = Counter()
+    for case_id in common:
+        before = {s.key: float(s.passed) for s in b[case_id].scores}
+        after = {s.key: float(s.passed) for s in c[case_id].scores}
+        unpaired.update(before.keys() ^ after.keys())
+        for key in before.keys() & after.keys():
+            pairs[key].append((before[key], after[key]))
+
     scorer_rows: list[ScorerComparison] = []
-    for k in scorer_keys:
-        b_arr = [
-            1.0 if next((s for s in b[case_id].scores if s.key == k), None)
-            and next(s for s in b[case_id].scores if s.key == k).passed
-            else 0.0
-            for case_id in common
-            if any(s.key == k for s in b[case_id].scores)
-        ]
-        c_arr = [
-            1.0 if next((s for s in c[case_id].scores if s.key == k), None)
-            and next(s for s in c[case_id].scores if s.key == k).passed
-            else 0.0
-            for case_id in common
-            if any(s.key == k for s in c[case_id].scores)
-        ]
-        # If a scorer is missing on either side for a case, we still need paired
-        # arrays of equal length; treat "missing on both" as 1.0 (vacuously pass)
-        # and "missing on one" by using the other's value so the pair stays.
-        if not b_arr or not c_arr:
-            continue
-        if len(b_arr) != len(c_arr):
-            # Trim to common length
-            n = min(len(b_arr), len(c_arr))
-            b_arr = b_arr[:n]
-            c_arr = c_arr[:n]
+    for k in sorted(pairs):
+        b_arr, c_arr = zip(*pairs[k])
         stats = paired_bootstrap(b_arr, c_arr, n_resamples=n_resamples, seed=seed, ci=ci)
         n_pairs = len(b_arr)
         scorer_rows.append(
@@ -111,6 +96,8 @@ def compare_reports(
         notes.append(f"{len(only_b)} cases only in baseline: {only_b[:5]}")
     if only_c:
         notes.append(f"{len(only_c)} cases only in candidate: {only_c[:5]}")
+    for key, count in sorted(unpaired.items()):
+        notes.append(f"{key}: excluded {count} unpaired scores on common cases")
 
     return RunComparison(
         baseline_name=baseline_label,
@@ -132,7 +119,7 @@ def compare_reports(
 def render_markdown(cmp: RunComparison) -> str:
     """Render a comparison as a Markdown summary suitable for a PR comment."""
     lines: list[str] = []
-    lines.append(f"# Agent run comparison")
+    lines.append("# Agent run comparison")
     lines.append("")
     lines.append(f"- baseline: `{cmp.baseline_name}`")
     lines.append(f"- candidate: `{cmp.candidate_name}`")
@@ -141,7 +128,7 @@ def render_markdown(cmp: RunComparison) -> str:
     sig = "✅ significant" if cmp.significant else "⚪ not significant"
     direction = "↑" if cmp.diff > 0 else ("↓" if cmp.diff < 0 else "·")
     lines.append(
-        f"## Overall pass rate  "
+        "## Overall pass rate  "
         f"`{cmp.baseline_pass_rate:.1%}` → `{cmp.candidate_pass_rate:.1%}`  "
         f"Δ = `{cmp.diff:+.1%}` "
         f"(95% CI [{cmp.ci_low:+.1%}, {cmp.ci_high:+.1%}]) {direction}  {sig}"
@@ -149,13 +136,14 @@ def render_markdown(cmp: RunComparison) -> str:
     lines.append("")
     lines.append("## Per-scorer")
     lines.append("")
-    lines.append("| scorer | baseline | candidate | Δ | 95% CI | verdict |")
-    lines.append("|---|---:|---:|---:|---:|---|")
+    lines.append("| scorer | pairs | baseline | candidate | Δ | 95% CI | verdict |")
+    lines.append("|---|---:|---:|---:|---:|---:|---|")
     for row in cmp.scorers:
         v = row.verdict()
         marker = {"no-change": "·", "improved": "✅", "regressed": "❌"}.get(v, "·")
         lines.append(
             f"| `{row.scorer_key}` "
+            f"| {row.n_pairs} "
             f"| {row.baseline_pass_rate:.1%} "
             f"| {row.candidate_pass_rate:.1%} "
             f"| {row.diff:+.1%} "

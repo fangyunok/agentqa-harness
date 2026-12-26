@@ -50,7 +50,7 @@ python -m agentqa compare --baseline golden/baseline.json --candidate outputs/ca
 | `latency_budget` | 6 | 100% → 100% | [0, 0] | 持平 |
 | `trajectory_step_count` | 1 | 100% → 100% | [0, 0] | 持平 |
 
-- 一条用例需通过全部指定检查。[比较器](src/agentqa/compare.py)按双方共有的 `case_id` 比较，逐项统计时应保持每条用例的 `scoring` 列表一致。先核对配对数，避免遗漏用例。
+- 一条用例需通过全部指定检查。[比较器](src/agentqa/compare.py)按双方共有的 `case_id` 计算整体通过率。各评分项只比较两侧都执行了该项的同一条用例。查看报告的 `pairs` 列核对分母，单侧缺失的评分会在 `Notes` 中单列。
 - [配对 bootstrap](src/agentqa/stats.py) 对候选与基线的通过率差值重采样 1,000 次。区间包含 0 时判为 `no-change`。例如，顺序检查的 5 条用例中有 1 条失败，仍需排查这条用例。
 - 在 `compare` 命令后加 `--fail-on-regression` 可启用[回归门禁](src/agentqa/cli.py)。只要有评分项显著回退，**或任一用例从通过变为失败**，就返回 1。
 - [CI](.github/workflows/ci.yml) 要求确定性样例全部通过。对于注入错误的候选，CI 会核对退出码、配对数量和回退记录，按 Python 版本分别上传报告。这组对照实验预期出现回退，因此未开启上述门禁。

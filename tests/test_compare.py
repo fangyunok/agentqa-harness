@@ -71,6 +71,41 @@ def test_compare_reports_handles_only_in_baseline() -> None:
     assert any("only in baseline" in n for n in cmp.notes)
 
 
+def test_scorer_pairs_require_both_case_id_and_key() -> None:
+    # Both reports use x twice, but only b has an x score on both sides.
+    cmp = compare_reports(
+        [_cs("a", True), _cs("b", False), _cs("c", True, "y")],
+        [_cs("c", False), _cs("a", True, "y"), _cs("b", False)],
+        baseline_label="b",
+        candidate_label="c",
+    )
+    assert cmp.n_cases == 3
+    assert [row.scorer_key for row in cmp.scorers] == ["x"]
+    row = cmp.scorers[0]
+    assert row.n_pairs == 1
+    assert row.baseline_pass_rate == row.candidate_pass_rate == 0.0
+    assert row.diff == row.ci_low == row.ci_high == 0.0
+    assert row.verdict() == "no-change"
+    assert any(note.startswith("x: excluded 2 unpaired") for note in cmp.notes)
+    assert any(note.startswith("y: excluded 2 unpaired") for note in cmp.notes)
+    assert "| `x` | 1 |" in render_markdown(cmp)
+
+
+def test_scorer_keeps_later_pair_when_candidate_omits_early_score() -> None:
+    cmp = compare_reports(
+        [_cs("a", False), _cs("b", True)],
+        [_cs("a", False, "y"), _cs("b", False)],
+        baseline_label="b",
+        candidate_label="c",
+    )
+    assert len(cmp.scorers) == 1
+    row = cmp.scorers[0]
+    assert row.scorer_key == "x"
+    assert row.n_pairs == 1
+    assert row.diff == -1.0
+    assert row.verdict() == "regressed"
+
+
 def test_render_markdown_contains_table_and_verdict() -> None:
     baseline = [_cs("c1", True), _cs("c2", False)]
     candidate = [_cs("c1", False), _cs("c2", True)]
