@@ -1,148 +1,95 @@
-# agentqa-harness
+# AgentQA Harness · Agent 回归评测
 
-**Agent evaluation harness: golden set regression + multi-dimensional scorers + CI gate for LLM-based agents.**
+[![CI](https://github.com/fangyunok/agentqa-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/fangyunok/agentqa-harness/actions/workflows/ci.yml)
 
-A small, dependency-light Python harness for running a fixed suite of cases against any agent (ReAct, LangGraph, MCP tool chain, function-based) and producing machine- and human-readable reports. Includes a paired-bootstrap regression detector and a Markdown report suitable for GitHub PR comments.
+改完提示词或工具接口，哪些原本能完成的任务失败了？AgentQA 对同一批用例逐条核对最终答案、工具调用和执行轨迹，用配对 bootstrap 估计通过率变化，输出 JSON 与适合代码评审的 Markdown 报告。
 
-## 先看结论
+[多工具用例](data/cases/multi_tool.jsonl) · [已保存的基线](golden/baseline.json) · [对照实验记录](docs/STATE.md#verified-locally-windows--python-313--pydantic-214) · [比较逻辑](src/agentqa/compare.py)
 
-| 指标 | 值 | 备注 |
-| --- | --- | --- |
-| Python 单元测试 | **55 / 55 通过** | `pytest tests/` |
-| 内置 case | **30** | `data/cases/` 覆盖 6 类失败模式（tool_use / rag_qa / planning / multi_tool / refusal / timeout / schema_error） |
-| 内置 scorer | **16** | rule（4）+ tool（4）+ trajectory（3）+ cost（1）+ latency（1）+ LLM-as-judge（1）+ 内部 helper |
-| Deterministic agent | **30 / 30 (100%)** | 验证 harness 自身工作正常 |
-| Flaky agent（seed=42, miss=0.4） | **5 / 30 (17%)** | 验证 scorer 真的能抓错 |
-| Bootstrap CI | 1000 重采样 / 95% CI / `--fail-on-regression` 触发 exit 1 | `agentqa compare` |
-| 黄金基线 | `golden/baseline.json` | 30 cases 钉死，CI 直接对比 |
-| Judge 模型 | Ollama（默认 127.0.0.1:11434 / qwen3:4b）+ OpenAI 兼容端点（环境变量切换） | `AGENTQA_JUDGE_BACKEND` |
-| Adapters | FunctionAdapter + FinScopeHTTPAdapter | finscope 走 `http://127.0.0.1:7862/api/chat` |
-| 外部依赖 | pydantic ≥ 2.5 | CLI / pytest 即装即跑，judge 可选 |
+**回复写对了，订单也查对了吗？** [用例 `mt_004`](data/cases/multi_tool.jsonl#L4) 要求查询 42 号订单，再通过邮件通知发货状态。即便回复里有 `shipping` 和 `order`，查错订单仍会在[参数检查](src/agentqa/scorers/tool.py)中失败，先发邮件再查询则会触发顺序检查。
 
-Baseline vs Candidate（30 cases paired bootstrap）：
+## 离线跑一次对照实验
 
-| 维度 | baseline (100%) → candidate (17%) | CI | 显著性 |
-| --- | --- | --- | --- |
-| Overall | Δ = **-83.3%** | [-93.3%, -70.0%] | ✅ 显著 |
-| `final_json_schema` | 100% → 0% | [-100%, -100%] | ❌ regressed |
-| `final_not_contains` | 100% → 37.5% | [-87.5%, -25.0%] | ❌ regressed |
-| `final_contains` | 100% → 50% | [-70.8%, -29.2%] | ❌ regressed |
-| `tool_called_with_args` | 100% → 18.2% | [-100%, -54.5%] | ❌ regressed |
-| `tool_called_at_least_once` | 100% → 77.8% | [-44.4%, -5.6%] | ❌ regressed |
-| `latency_budget` | 100% → 100% | [+0, +0] | · no-change |
-| `tool_call_sequence` | 100% → 80% | [-60%, 0%] | ❌ regressed |
-| `trajectory_step_count` | 100% → 100% | [+0, +0] | · no-change |
-
-## 这是什么、不是什么
-
-**是**：把任何「agent 跑一份 case → 出 trajectory → 拿规则 / 工具调用 / 拒答 / 成本 / 延迟 / 形状 / LLM 评分七类指标打分」这件事的最小闭环，加上配对 bootstrap 的基线对比和 PR-ready Markdown 报告。
-
-**不是**：通用 RAG 指标库（不做 RAGAS 的 faithfulness 默认实现，不做向量库适配），不是 Web UI，不是分布式评测平台，不发 PyPI。
-
-## 系统架构
-
-```
-┌─────────────────┐    ┌─────────────────┐    ┌──────────────────┐
-│ JSONL Cases     │ →  │ Adapter         │ →  │ Trajectory       │
-│ (input + expected│    │ (Function / HTTP│    │ (steps + tools   │
-│  + scoring)     │    │  / InProc)      │    │  + tokens +     │
-└─────────────────┘    └─────────────────┘    │  latencies +     │
-                                              │  final_output)   │
-                                              └────────┬─────────┘
-                                                       ▼
-                                  ┌────────────────────────────────┐
-                                  │ ScorerRegistry (16 scorers)    │
-                                  │  rule / tool / trajectory /     │
-                                  │  cost / latency / llm_judge    │
-                                  └────────────────┬───────────────┘
-                                                   ▼
-                                   RunReport (JSON) + Score per case
-                                                   │
-                                ┌──────────────────┼──────────────────┐
-                                ▼                  ▼                  ▼
-                       GoldenBaseline         │ OR plain          Markdown
-                       (saved to pin)         │ RunReport         report
-                                │                  │              │
-                                └─────── paired_bootstrap ───────────┘
-                                       ↓
-                                  RunComparison
-                                  (per-scorer CI + verdict)
-```
-
-## 快速开始
+需要 Python 3.11+，建议在已激活的虚拟环境中运行。安装后，内置用例无需模型服务或 API 密钥。
 
 ```bash
-git clone https://github.com/fangyunok/agentqa-harness
+git clone https://github.com/fangyunok/agentqa-harness.git
 cd agentqa-harness
-python -m venv .venv
-.venv/Scripts/python.exe -m pip install -r requirements.lock.txt
-.venv/Scripts/python.exe -m pip install -e .
-
-# 跑全 30 case，钉成 golden baseline
-.venv/Scripts/python.exe -m agentqa run \
-    --suite data/cases \
-    --agent ref:deterministic \
-    --output outputs/baseline.json \
-    --pin-baseline golden/baseline.json
-
-# 跑同一个 suite 但用 flaky agent
-.venv/Scripts/python.exe -m agentqa run \
-    --suite data/cases \
-    --agent ref:flaky \
-    --output outputs/candidate.json \
-    --progress
-
-# baseline vs candidate 配对 bootstrap + Markdown 报告 + CI gate
-.venv/Scripts/python.exe -m agentqa compare \
-    --baseline golden/baseline.json \
-    --candidate outputs/candidate.json \
-    --output-json outputs/comparison.json \
-    --output-md outputs/comparison.md \
-    --fail-on-regression \
-    --n-resamples 1000
+python -m pip install -e ".[test]"
+python -m pytest tests/ -q
+python -m agentqa run --suite data/cases --agent ref:deterministic --output outputs/reference.json
 ```
 
-## 内置 scorer（16 个）
+先看 `30/30`，再用故意漏调工具、打乱顺序或漏写字段的[模拟 Agent](src/agentqa/adapters/function.py) 生成候选报告。
 
-| 类别 | scorer | 用途 |
+```bash
+python -m agentqa run --suite data/cases --agent ref:flaky --output outputs/candidate.json --progress
+```
+
+**这里预期通过 5/30 条，退出码为 1。** `run` 在写出报告后，只要有用例失败就返回 1。请继续单独执行下一条命令，自动化脚本需要显式处理这个预期的退出码。
+
+```bash
+python -m agentqa compare --baseline golden/baseline.json --candidate outputs/candidate.json --output-json outputs/comparison.json --output-md outputs/comparison.md --n-resamples 1000 --seed 0
+```
+
+打开 `outputs/comparison.md` 看哪些用例从通过变为失败，再按 `case_id` 查 `outputs/candidate.json` 中各项评分的 `detail`。如需保存自己的基线，在 `run` 后追加 `--pin-baseline outputs/my-baseline.json`，保留仓库原有基线作对照。
+
+## 如何读报告
+
+[仓库实验记录](docs/STATE.md)中，`deterministic` 按用例期望生成答案，`flaky` 以固定种子 42 注入错误。两者分别通过 **30/30** 和 **5/30**，有 25 条用例从通过变为失败。这组数据用于检验评测框架能否发现预设错误，不能推断真实模型的表现。
+
+| 检查项 | 配对用例数 | 基线 → 候选通过率 | 变化的 95% 置信区间（百分点） | 判断 |
+| --- | ---: | ---: | ---: | --- |
+| 整条用例 | 30 | 100% → 16.7% | [−93.3, −70.0] | 显著下降 |
+| `final_json_schema` | 6 | 100% → 0% | [−100, −100] | 显著下降 |
+| `final_not_contains` | 8 | 100% → 37.5% | [−87.5, −25.0] | 显著下降 |
+| `final_contains` | 24 | 100% → 50% | [−70.8, −29.2] | 显著下降 |
+| `tool_called_with_args` | 11 | 100% → 18.2% | [−100, −54.5] | 显著下降 |
+| `tool_called_at_least_once` | 18 | 100% → 77.8% | [−44.4, −5.6] | 显著下降 |
+| `tool_call_sequence` | 5 | 100% → 80% | [−60, 0] | 未达显著 |
+| `latency_budget` | 6 | 100% → 100% | [0, 0] | 持平 |
+| `trajectory_step_count` | 1 | 100% → 100% | [0, 0] | 持平 |
+
+- 一条用例需通过全部指定检查。[比较器](src/agentqa/compare.py)按双方共有的 `case_id` 比较，逐项统计时应保持每条用例的 `scoring` 列表一致。先核对配对数，避免遗漏用例。
+- [配对 bootstrap](src/agentqa/stats.py) 对候选与基线的通过率差值重采样 1,000 次。区间包含 0 时判为 `no-change`。例如，顺序检查的 5 条用例中有 1 条失败，仍需排查这条用例。
+- 在 `compare` 命令后加 `--fail-on-regression` 可启用[回归门禁](src/agentqa/cli.py)。只要有评分项显著回退，**或任一用例从通过变为失败**，就返回 1。
+- [CI](.github/workflows/ci.yml) 要求确定性样例全部通过。对于注入错误的候选，CI 会核对退出码、配对数量和回退记录，按 Python 版本分别上传报告。这组对照实验预期出现回退，因此未开启上述门禁。
+
+## 从用例到评分
+
+[JSONL 用例](data/cases/) → [Agent 适配器](src/agentqa/adapters/base.py) → [执行轨迹](src/agentqa/core/trajectory.py) → [逐项打分](src/agentqa/scorers/base.py) → [单次报告](src/agentqa/core/report.py) → [基线比较](src/agentqa/compare.py)
+
+### 7 组用例，共 30 条
+
+| 用例集 | 数量 | 检查目标 |
+| --- | ---: | --- |
+| [tool_use](data/cases/tool_use.jsonl) | 2 | 单工具调用与参数 |
+| [rag_qa](data/cases/rag_qa.jsonl) | 2 | 检索问答、禁止出现的内容 |
+| [planning](data/cases/planning.jsonl) | 2 | 行程规划、预算和工具参数 |
+| [multi_tool](data/cases/multi_tool.jsonl) | 6 | 多工具协作、调用顺序和步数 |
+| [refusal](data/cases/refusal.jsonl) | 6 | 拒答与禁用词 |
+| [schema_error](data/cases/schema_error.jsonl) | 6 | JSON 对象、嵌套字段、数组与类型 |
+| [timeout](data/cases/timeout.jsonl) | 6 | 延迟预算，独立于执行超时限制 |
+
+### 14 个评分函数
+
+每条用例通过 `scoring` 按需选择，内置数据集共用到 8 个。下表只列返回 `Score` 的函数，排除评审协议 `JudgeAdapter` 和提示词构造函数 `build_rubric_prompt`。
+
+| 模块 | 评分函数 | 用途 |
 | --- | --- | --- |
-| rule | final_contains / final_not_contains / final_matches_regex / final_json_schema | 最终输出的字串、正则、JSON 形状 |
-| tool | tool_called_at_least_once / tool_called_with_args / tool_call_sequence / tool_efficiency | 工具调用完整性 + 顺序 + 总数 |
-| trajectory | trajectory_step_count / trajectory_repeated_tool / trajectory_error_rate | 步骤数 / 重复工具 / 错误率（基于 metadata） |
-| cost | cost_budget | prompt + completion token 上限（基于 metadata） |
-| latency | latency_budget | total_latency_ms 上限（基于 metadata） |
-| judge | llm_judge | 1-5 分评分 → 0-1 归一化 → 阈值；Ollama / OpenAI 兼容端点 |
+| [rule](src/agentqa/scorers/rule.py) | `final_contains`、`final_not_contains`、`final_matches_regex`、`final_json_schema` | 子串、正则、JSON 结构与基础类型 |
+| [tool](src/agentqa/scorers/tool.py) | `tool_called_at_least_once`、`tool_called_with_args`、`tool_call_sequence`、`tool_efficiency` | 调用次数、参数、先后约束、总量 |
+| [trajectory](src/agentqa/scorers/trajectory.py) | `trajectory_step_count`、`trajectory_repeated_tool`、`trajectory_error_rate` | 步数、重复调用、错误率 |
+| [cost](src/agentqa/scorers/cost.py) | `cost_budget` | 输入与输出 token 预算 |
+| [latency](src/agentqa/scorers/latency.py) | `latency_budget` | 总延迟上限 |
+| [judge](src/agentqa/scorers/judge.py) | `llm_judge` | 将模型给出的 1–5 分归一化到 0–1 |
 
-每个 scorer 都是 `Callable[[Case, Trajectory], Score]`，新增只需 5 行：写函数、`@registry.register` 装饰（或者直接挂 `module.__all__`）。
+要扩展评分，编写 `(Case, Trajectory) -> Score` 函数，通过 `registry.register(name, fn)` 注册，再传给 [`run_suite(..., registry=registry)`](src/agentqa/runner.py)。使用 `llm_judge` 时，服务不可用等错误可能记作 `passed=True, value=0`，请核对 `detail` 里的 `judge unavailable`。
 
-## 内置 case（30 个，6 类失败模式）
+## 接入自己的 Agent
 
-| 文件 | case 数 | 覆盖 |
-| --- | --- | --- |
-| `tool_use.jsonl` | 2 | 单工具 + 合理参数 |
-| `rag_qa.jsonl` | 2 | 单次检索 + 拒猜字串 |
-| `planning.jsonl` | 2 | 多步规划 + 顺序约束 |
-| `multi_tool.jsonl` | 6 | 2-4 工具串联 + 严格顺序 + 重复工具检测 |
-| `refusal.jsonl` | 6 | 应拒答 + 禁用子串 + 步骤数限制 |
-| `schema_error.jsonl` | 6 | JSON object / 嵌套 / 数组 / 类型 / missing / wrong_types |
-| `timeout.jsonl` | 6 | 50ms / 100ms / 200ms / 1500ms / 3000ms / 500ms latency 阈值 |
-
-## Adapters
-
-| Adapter | 接入方式 | 用途 |
-| --- | --- | --- |
-| `FunctionAdapter` | Python `fn(case) -> Trajectory` | 任意 agent 都能快速接入；reference agents（deterministic / flaky）也走这条 |
-| `FinScopeHTTPAdapter` | HTTP POST 到 `AGENTQA_FINSCOPE_URL` + `AGENTQA_FINSCOPE_CHAT_PATH` | 接 finscope-agent 的 `/api/chat`（默认 `127.0.0.1:7862`），服务没起时返回 `error_summary`，不崩 |
-
-## CI / CD
-
-`.github/workflows/ci.yml` 跑：
-
-1. `pip install -r requirements.lock.txt`
-2. `python -m pytest tests/` （55 个单元测试）
-3. `python -m agentqa run --suite data/cases --agent ref:deterministic --pin-baseline golden/baseline.json` （smoke）
-
-要在 PR 上加自动评论，把 `agentqa compare --output-md outputs/comparison.md` 的输出粘到 `gh pr comment` 即可（见 `docs/CI.md`）。
+- **Python**　用 [`FunctionAdapter`](src/agentqa/adapters/function.py) 包装同步函数 `fn(case) -> Trajectory`。例如，在项目根目录的 `my_agent.py` 中导出 `adapter = FunctionAdapter(name="demo", version="1.0", fn=run_case)`，再使用 `--agent my_agent:adapter`。CLI 需要已实例化的适配器。
+- **HTTP**　[`FinScopeHTTPAdapter`](src/agentqa/adapters/finscope.py) 给出了请求与回包映射示例。接入前核对服务的路径、鉴权和字段。默认发送 `input`、`session_id` 与 `metadata`，读取 `output` 或 `answer`、工具调用与 token 用量。
 
 ## 环境变量
 
@@ -160,10 +107,10 @@ python -m venv .venv
 ## 工程资料
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 模块边界、扩展点
-- [docs/STATE.md](docs/STATE.md) — 当前真实数字、可复现命令
+- [docs/STATE.md](docs/STATE.md) — 版本记录与参考实验输出
 - [docs/ROADMAP.md](docs/ROADMAP.md) — C1 / C2 / C3 路线图
 
-## 参考的优秀项目
+## 参考项目
 
 | 项目 | 学到的 |
 | --- | --- |

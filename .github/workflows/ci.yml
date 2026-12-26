@@ -47,22 +47,40 @@ jobs:
         env:
           PYTHONPATH: src
         run: |
+          # The seeded negative control must fail some cases and still produce a report.
+          status=0
           python -m agentqa run \
             --suite data/cases \
             --agent ref:flaky \
-            --output outputs/report_flaky.json
+            --output outputs/report_flaky.json || status=$?
+          test "$status" -eq 1
+          test -s outputs/report_flaky.json
           python -m agentqa compare \
             --baseline golden/baseline.json \
             --candidate outputs/report_flaky.json \
             --output-json outputs/comparison.json \
             --output-md outputs/comparison.md \
             --n-resamples 1000
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          def read(name):
+              return json.loads((Path("outputs") / name).read_text(encoding="utf-8"))
+
+          total = read("report_deterministic.json")["summary"]["case_count"]
+          candidate = read("report_flaky.json")["summary"]
+          comparison = read("comparison.json")
+          assert total == candidate["case_count"] == comparison["n_cases"] > 0
+          assert 0 < candidate["passed"] < total
+          assert comparison["flipped_to_fail"] and comparison["diff"] < 0
+          PY
 
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: agentqa-reports
+          name: agentqa-reports-py${{ matrix.python-version }}
           path: |
             outputs/report_*.json
             outputs/comparison.json
